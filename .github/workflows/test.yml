@@ -178,7 +178,15 @@ jobs:
 
 
           def parse_utm_timestamp(value):
-              value = value.strip()
+              # A real date/time cell comes through as a Sheets serial number (days since 1899-12-30).
+              # Used because the column may be formatted to SHOW only the date while the cell still
+              # holds the full time (e.g. shows 04/11/2026 but holds 04/11/2026 18:17:00).
+              if isinstance(value, (int, float)) and not isinstance(value, bool):
+                  if not 20000 < value < 80000:
+                      return None
+                  stamp = datetime(1899, 12, 30) + timedelta(seconds=round(value * 86400))
+                  return stamp.replace(tzinfo=TZ)
+              value = str(value).strip()
               for fmt in ('%d/%m/%Y %H:%M:%S', '%d/%m/%Y %H:%M', '%d/%m/%Y %I:%M:%S %p', '%d/%m/%Y %I:%M %p'):
                   try:
                       return datetime.strptime(value, fmt).replace(tzinfo=TZ)
@@ -196,6 +204,10 @@ jobs:
               values = worksheet.get_all_values()
               if not values:
                   raise RuntimeError('UTM tab is empty: ' + worksheet.title)
+              # Second read of the same tab with the real cell values, so date/time cells keep their
+              # time even when the column is formatted to show only the date.
+              raw = worksheet.get_all_values(value_render_option='UNFORMATTED_VALUE',
+                                             date_time_render_option='SERIAL_NUMBER')
               headers = [str(v).strip().casefold() for v in values[0]]
               columns = ('timestamp_incoming_webhook', 'first_name', 'email', 'phone')
               if any(headers.count(c) != 1 for c in columns):
@@ -211,10 +223,12 @@ jobs:
                   if not cells[0]:
                       no_time += 1
                       continue
-                  stamp = parse_utm_timestamp(cells[0])
+                  raw_row = raw[row_number - 1] if row_number - 1 < len(raw) else []
+                  raw_time = raw_row[idx[0]] if idx[0] < len(raw_row) else ''
+                  stamp = parse_utm_timestamp(raw_time if raw_time not in ('', None) else cells[0])
                   if stamp is None:
                       raise RuntimeError('Unrecognized timestamp in ' + worksheet.title + ' row ' + str(row_number)
-                                         + ': ' + cells[0])
+                                         + ': ' + cells[0] + ' (needs a date AND time, e.g. 04/11/2026 18:17:00)')
                   # Same window as FlexiFunnels: strictly after the start time, through the end date.
                   if (window_start.hour == 0 and window_start.minute == 0 and stamp >= window_start
                           or stamp > window_start) and stamp.date() <= end:
