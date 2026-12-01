@@ -409,6 +409,12 @@ jobs:
                   return chosen, 'event_list'
 
               # ---- B. Auto-pick by date + Encore box ---------------------------------------
+              # Lists marked "test"/"testing" are never the real webinar list.
+              test_list = re.compile(r'\btest(?:ing)?\b', re.IGNORECASE)
+              skipped_tests = [item for item in dated if test_list.search(item.get('name', ''))]
+              for item in skipped_tests:
+                  print('ActiveCampaign: skipping test list:', item.get('name', ''), '(id ' + str(item.get('id')) + ')')
+              dated = [item for item in dated if not test_list.search(item.get('name', ''))]
               business = [item for item in dated if ac_is_10min_business(item.get('name', ''))]
               if not business:
                   raise RuntimeError('No ActiveCampaign "10 Min Business" list found for ' + ac_date.isoformat()
