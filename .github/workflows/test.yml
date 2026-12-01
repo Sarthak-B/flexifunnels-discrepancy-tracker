@@ -1593,7 +1593,22 @@ jobs:
               count = set_recorded_date_range(page)
               if not applied_range_matches(page):
                   raise RuntimeError('Date range changed immediately before export; stopping.')
-              click_unobstructed(page, wait_unique(page.get_by_text('Export Data', exact=True), 'Export Data'))
+              if count == 0:
+                  # The count can lag behind the filter; give it 20 s to show any leads.
+                  deadline = time.monotonic() + 20
+                  while time.monotonic() < deadline and count == 0:
+                      time.sleep(1)
+                      count = read_report_count(page)
+                  if count == 0 and applied_range_matches(page):
+                      # No leads in this range: FlexiFunnels hides Export Data, so save an empty report.
+                      path = Path('reports') / (label + '.csv')
+                      with path.open('w', encoding='utf-8-sig', newline='') as output:
+                          csv.DictWriter(output, fieldnames=['name', 'email', 'phone']).writeheader()
+                      print(label + ': 0 leads between ' + RANGE_START.isoformat() + ' and '
+                            + RANGE_END.isoformat() + '; saved an empty report (nothing to export).')
+                      return
+                  print('Live Page Reports count after waiting:', count)
+              click_unobstructed(page, wait_unique(page.get_by_text('Export Data', exact=True), 'Export Data', 45))
               requested_at = datetime.now(ZoneInfo(TZ_NAME))
               click_text(page, 'Filtered Data')
               print('Export requested at:', requested_at.isoformat())
